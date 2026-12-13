@@ -3,7 +3,7 @@ import SwiftUI
 @main struct CleanApp: App {
   var body: some Scene {
     Window("iClean", id: "main") {
-      Dashboard().frame(minWidth: 850, minHeight: 540).tint(.teal)
+      Dashboard().frame(minWidth: 850, minHeight: 540)
     }.defaultSize(width: 980, height: 640)
   }
 }
@@ -29,13 +29,11 @@ func status(_ path: String, _ argument: String) -> String {
 
 struct Dashboard: View {
   @State private var area: Area = .overview
-  @State private var root = URL.downloadsDirectory
-  @State private var maintenance = false
   @State private var report = Report()
   @State private var selected = Set<URL>()
   @State private var job: Task<Report, Error>?
   @State private var moving = false
-  @State private var note = "Choose a folder to get started."
+  @State private var note = "Nothing moves to Trash without your review."
   @State private var query = ""
   @State private var review = false
   @State private var apps = [URL]()
@@ -51,9 +49,9 @@ struct Dashboard: View {
       }.navigationSplitViewColumnWidth(200)
     } detail: {
       VStack(alignment: .leading, spacing: 16) {
-        Text(area.rawValue).font(.largeTitle.bold())
+        if area != .overview { Text(area.rawValue).font(.title.bold()) }
         switch area {
-        case .overview: overview
+        case .overview: overview.navigationTitle("Storage")
         case .apps: applications
         case .performance: performance
         case .protection: protection
@@ -84,55 +82,71 @@ struct Dashboard: View {
   }
 
   var overview: some View {
-    VStack(alignment: .leading, spacing: 18) {
-      HStack {
-        Image(systemName: "sparkles").font(.system(size: 48))
-        VStack(alignment: .leading) {
-          Text(root.lastPathComponent).font(.title.bold())
-          Text(root.path).lineLimit(2).truncationMode(.middle)
-        }
-        Spacer()
-        Button("Choose folder…") {
-          let panel = NSOpenPanel()
-          panel.canChooseFiles = false
-          panel.canChooseDirectories = true
-          if panel.runModal() == .OK, let url = panel.url {
-            root = url
-            reset()
+    let disk = try? URL.homeDirectory.resourceValues(forKeys: [
+      .volumeTotalCapacityKey, .volumeAvailableCapacityKey, .volumeNameKey,
+    ])
+    let total = Int64(disk?.volumeTotalCapacity ?? 0)
+    let free = Int64(disk?.volumeAvailableCapacity ?? 0)
+    return Form {
+      Section {
+        HStack(spacing: 16) {
+          Image(nsImage: NSWorkspace.shared.icon(forFile: "/"))
+            .resizable().frame(width: 56, height: 56)
+          VStack(alignment: .leading, spacing: 6) {
+            Text(disk?.volumeName ?? "Mac storage").font(.headline)
+            if total > 0 {
+              ProgressView(value: Double(max(0, total - free)), total: Double(total))
+              Text(size(free) + " available of " + size(total)).font(.callout).foregroundStyle(
+                .secondary)
+            }
           }
-        }.disabled(job != nil)
-      }.padding(26).foregroundStyle(.white).background(
-        LinearGradient(
-          colors: [.indigo, Color(red: 0, green: 0.42, blue: 0.43)], startPoint: .leading,
-          endPoint: .trailing),
-        in: RoundedRectangle(cornerRadius: 22))
-      Toggle("Also check user caches and logs older than 30 days", isOn: $maintenance)
-        .disabled(job != nil).onChange(of: maintenance) { reset() }
-      HStack {
-        if let job {
-          ProgressView().controlSize(.small)
-          Button("Cancel scan") { job.cancel() }
-        } else {
-          Button("Scan folder") { scan() }.buttonStyle(.borderedProminent).controlSize(.large)
+          Spacer(minLength: 16)
+          if let job {
+            ProgressView().controlSize(.small)
+            Button("Cancel") { job.cancel() }
+          } else {
+            Button(report.root == nil ? "Scan Mac" : "Scan Again") { scan() }
+              .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
+          }
+        }.padding(.vertical, 10)
+      } footer: {
+        Text(
+          "Checks local files in your home and Shared folders, plus caches and logs. System files, other accounts and cloud storage are excluded."
+        )
+      }
+      Section(report.root == nil ? "What gets checked" : "Review findings") {
+        ForEach(sections) { section in
+          let rows = report.rows[section] ?? []
+          Button {
+            area = section
+          } label: {
+            HStack(spacing: 12) {
+              Image(systemName: section.symbol).frame(width: 26).foregroundStyle(Color.accentColor)
+                .font(.title2)
+              VStack(alignment: .leading, spacing: 3) {
+                Text(section.rawValue).font(.headline)
+                Text(
+                  section == .cleanup
+                    ? "Caches and logs at least 30 days old"
+                    : section == .duplicates
+                      ? "Identical content · One copy protected"
+                      : "Personal files over 100 MB or at least 180 days old"
+                )
+                .font(.callout).foregroundStyle(.secondary)
+              }
+              Spacer()
+              if report.root != nil {
+                Text(
+                  rows.isEmpty
+                    ? "None" : String(rows.count) + " · " + size(rows.reduce(0) { $0 + $1.bytes })
+                ).monospacedDigit()
+                Image(systemName: "chevron.right").foregroundStyle(.secondary)
+              }
+            }.padding(.vertical, 6).contentShape(Rectangle())
+          }.buttonStyle(.plain).disabled(report.root == nil)
         }
-        Text("Local scan · You choose what goes to Trash").foregroundStyle(.secondary)
       }
-      ForEach(sections) { section in
-        let rows = report.rows[section] ?? []
-        Button {
-          area = section
-        } label: {
-          HStack {
-            Label(section.rawValue, systemImage: section.symbol)
-            Spacer()
-            Text(
-              report.root == nil
-                ? "—" : "\(rows.count) items · " + size(rows.reduce(0) { $0 + $1.bytes }))
-            Image(systemName: "chevron.right")
-          }.padding(12).background(.quaternary, in: RoundedRectangle(cornerRadius: 12))
-        }.buttonStyle(.plain)
-      }
-    }
+    }.formStyle(.grouped)
   }
 
   var results: some View {
@@ -166,8 +180,8 @@ struct Dashboard: View {
       }.overlay {
         if entries.isEmpty {
           Button(
-            report.root == nil || (area == .cleanup && !maintenance)
-              ? "Set up scan in Overview" : "No matches · Back to Overview"
+            report.root == nil
+              ? "Back to Overview" : "No matches · Back to Overview"
           ) { area = .overview }
         }
       }
@@ -273,18 +287,20 @@ struct Dashboard: View {
   func scan() {
     reset()
     note = "Checking files and comparing contents…"
-    let folder = root
-    let extra =
-      maintenance
-      ? ["Caches", "Logs"].map { URL.homeDirectory.appending(path: "Library/" + $0) } : []
-    let worker = Task.detached(priority: .utility) { try Scan.run(folder, maintenance: extra) }
+    let worker = Task.detached(priority: .utility) {
+      try Scan.mac { count in
+        Task { @MainActor in
+          if job != nil { note = "Checking files… " + count.formatted() }
+        }
+      }
+    }
     job = worker
     Task {
       defer { job = nil }
       do {
         report = try await worker.value
         note =
-          "\(report.scanned) files checked · \(size(report.volume)) in folder · \(report.skipped) skipped"
+          "\(report.scanned) files checked · \(size(report.volume)) in personal files · \(report.skipped) skipped"
       } catch { note = error is CancellationError ? "Scan cancelled." : error.localizedDescription }
     }
   }

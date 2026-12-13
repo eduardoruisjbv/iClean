@@ -87,7 +87,18 @@ enum Scan {
       if l?.isEmpty != false { return true }
     }
   }
-  static func run(_ root: URL, maintenance: [URL], progress: @Sendable (Int) -> Void = { _ in })
+  static func mac(
+    home: URL = .homeDirectory, shared: URL = URL(fileURLWithPath: "/Users/Shared"),
+    progress: @Sendable (Int) -> Void
+  ) throws -> Report {
+    let maintenance = ["Library/Caches", "Library/Logs"].map { home.appending(path: $0) }
+    return try run(home, maintenance: maintenance, additional: [shared], progress: progress)
+  }
+
+  static func run(
+    _ root: URL, maintenance: [URL], additional: [URL] = [],
+    progress: @Sendable (Int) -> Void = { _ in }
+  )
     throws -> Report
   {
     var report = Report()
@@ -96,7 +107,7 @@ enum Scan {
     var seen = Set<URL>()
     let now = Int(Date().timeIntervalSince1970)
     let fm = FileManager.default
-    for (i, base) in ([root] + maintenance).enumerated() {
+    for (i, base) in ([root] + additional + maintenance).enumerated() {
       var errors = 0
       guard
         let it = fm.enumerator(
@@ -124,6 +135,11 @@ enum Scan {
           continue
         }
         if v.isDirectory == true {
+          if (try? u.resourceValues(forKeys: [.isVolumeKey]).isVolume) == true {
+            it.skipDescendants()
+            report.skipped += 1
+            continue
+          }
           if [
             "Library", "node_modules", "Pods", "DerivedData", "vendor", "Applications", "System",
             "Backups.backupdb",
@@ -139,7 +155,7 @@ enum Scan {
         report.scanned += 1
         if report.scanned % 250 == 0 { progress(report.scanned) }
         let age = (now - stamp.modified) / 86400
-        if i > 0 {
+        if i > additional.count {
           guard age >= 30, stamp.size >= 65536,
             !["db", "sqlite", "sqlite3", "wal", "shm", "plist"].contains(
               u.pathExtension.lowercased()), !u.lastPathComponent.hasSuffix("-wal"),

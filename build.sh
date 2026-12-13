@@ -22,4 +22,5 @@ cat > "$app/Info.plist" <<'PLIST'
 PLIST
 codesign --force --sign - "$temp/iClean.app"
 ditto "$temp/iClean.app" iClean.app
+xattr -cr iClean.app
 codesign --verify --strict iClean.app

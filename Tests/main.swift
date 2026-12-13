@@ -155,3 +155,14 @@ precondition(Set(candidates.map { $0.url.lastPathComponent }) == ["Editor.DMG", 
 precondition(installerReview.rows[.duplicates]?.count == 1)
 precondition(candidates.allSatisfy { !Advice.eligible($0, home: home) })
 print("Installer review, organization and duplicate protection passed")
+let services = StartupPolicy.background([
+  "Steam - background tasks · Game client background activity",
+  "Riot Client · Game client background activity",
+  "LinearMouse - background tasks · Utility background activity", "Claude · AI app login item",
+])
+precondition(services == ["Steam"])
+precondition(StartupPolicy.exact(["Steam"], app: "Steam"))
+precondition(!StartupPolicy.exact(["Steam Helper"], app: "Steam"))
+precondition(!StartupPolicy.exact(["Steam", "Claude"], app: "Steam"))
+precondition(!StartupPolicy.exact(["LinearMouse"], app: "LinearMouse"))
+print("Login and background separation passed")

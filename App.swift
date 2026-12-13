@@ -48,6 +48,12 @@ struct Dashboard: View {
   @State private var eligibleLogin = [String]()
   @State private var confirmLogin = false
   @State private var loginSummary = ""
+  @State private var revision = 0
+  @State private var picked = Set<String>()
+  @State private var pending = [String]()
+  @State private var confirmBackground = false
+  @State private var backgroundNote = ""
+  @State private var running = false
   @State private var logins: [String]?
   @State private var dates = [URL: Date]()
   @State private var refresh = 0
@@ -375,49 +381,105 @@ struct Dashboard: View {
         NSWorkspace.shared.open(
           URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app"))
       }
-      Section("Consider opening on demand") {
+      Section("Open at Login") {
+        Button("Check Open at Login…") {
+          do {
+            eligibleLogin = try LoginReview.read()
+            loginSummary = eligibleLogin.isEmpty ? "No supported apps open at login." : ""
+          } catch {
+            eligibleLogin = []
+            loginSummary = error.localizedDescription
+          }
+        }
+        if !eligibleLogin.isEmpty {
+          Text(eligibleLogin.joined(separator: ", "))
+          Button("Remove listed apps from login…") { confirmLogin = true }
+            .alert("Remove from Open at Login?", isPresented: $confirmLogin) {
+              Button("Cancel", role: .cancel) {}
+              Button("Remove from Login") {
+                do {
+                  let n = try LoginReview.apply(eligibleLogin)
+                  eligibleLogin = try LoginReview.read()
+                  loginSummary = String(n) + " removed from Open at Login."
+                } catch {
+                  eligibleLogin = []
+                  loginSummary = error.localizedDescription
+                }
+              }
+            } message: {
+              Text(eligibleLogin.joined(separator: ", ") + ". Apps remain installed.")
+            }
+        }
+        if !loginSummary.isEmpty { Text(loginSummary).font(.callout) }
+      }
+      Section("Background activity") {
+        Text(
+          "These apps can work without a window. Turning them off may interrupt updates and notifications."
+        ).font(.callout)
         if let logins {
-          if logins.isEmpty { Text("No matching entries found in available records.") }
-          ForEach(logins, id: \.self) { Text($0) }
+          let names = StartupPolicy.background(logins)
+          if names.isEmpty { Text("No supported background apps found in available records.") }
+          ForEach(names, id: \.self) { name in
+            Toggle(
+              name,
+              isOn: Binding(
+                get: { picked.contains(name) },
+                set: { if $0 { picked.insert(name) } else { picked.remove(name) } }))
+          }
+          if !names.isEmpty {
+            HStack {
+              Button("Select All") { picked = Set(names) }
+              Button("Clear") { picked = [] }
+              Button("Turn off selected…") {
+                pending = names.filter { picked.contains($0) }
+                confirmBackground = true
+              }.disabled(picked.isEmpty)
+            }
+            .alert("Turn off background activity?", isPresented: $confirmBackground) {
+              Button("Cancel", role: .cancel) {}
+              Button("Continue") {
+                guard AXIsProcessTrusted() else {
+                  backgroundNote =
+                    "Accessibility permission required for automatic changes. Enable iClean in Privacy & Security, then try again. You can also change switches manually."
+                  NSWorkspace.shared.open(
+                    URL(
+                      string:
+                        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+                    )!)
+                  return
+                }
+                let requested = pending
+                running = true
+                SMAppService.openSystemSettingsLoginItems()
+                Task {
+                  let changed = await Task.detached { await Background.disable(requested) }.value
+                  let remaining = requested.filter { !changed.contains($0) }
+                  backgroundNote =
+                    String(changed.count) + " verified off."
+                    + (remaining.isEmpty
+                      ? ""
+                      : " Review manually in Login Items: " + remaining.joined(separator: ", "))
+                  running = false
+                  picked = []
+                  revision += 1
+                }
+              }
+            } message: {
+              Text(
+                pending.joined(separator: ", ")
+                  + ". Requires Accessibility access. Leave Login Items in front. Only exact matches are changed. Restore switches in System Settings."
+              )
+            }
+          }
         } else {
           ProgressView()
         }
-        Text(
-          "Background activity can support notifications without opening a window. Keep drivers and input tools enabled."
-        ).font(.caption).foregroundStyle(.secondary)
-        Button("Resolve All Eligible Login Items…") {
-          do {
-            eligibleLogin = try LoginReview.read()
-            loginSummary =
-              eligibleLogin.isEmpty
-              ? "No matching Open at Login entries. Background services require manual review." : ""
-            confirmLogin = !eligibleLogin.isEmpty
-          } catch { loginSummary = error.localizedDescription }
-        }.alert("Remove these apps from Open at Login?", isPresented: $confirmLogin) {
-          Button("Cancel", role: .cancel) {}
-          Button("Remove from Login") {
-            do {
-              let n = try LoginReview.apply(eligibleLogin)
-              loginSummary =
-                String(n) + " removed from Open at Login. Background services unchanged."
-              Task {
-                logins = await Task.detached {
-                  Advice.startup(status("/usr/bin/sfltool", "dumpbtm"))
-                }.value
-              }
-            } catch { loginSummary = error.localizedDescription }
-          }
-        } message: {
-          Text(
-            eligibleLogin.joined(separator: ", ")
-              + ". Apps stay installed. You can add them again in Login Items.")
+        if !backgroundNote.isEmpty { Text(backgroundNote).font(.callout) }
+        HStack {
+          Button("Manage Login Items") { SMAppService.openSystemSettingsLoginItems() }
+          Button("Refresh") { revision += 1 }
         }
-        if !loginSummary.isEmpty { Text(loginSummary).font(.callout) }
-        Link(
-          "Manage login items",
-          destination: URL(
-            string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!)
-      }
+      }.disabled(running)
       Section("More tools for Mac") {
         Link(
           "iGameMode · Game profiles",
@@ -428,7 +490,9 @@ struct Dashboard: View {
           destination: URL(
             string: "https://github.com/eduardoruisjbv/iFan-Control/releases/tag/v0.1.0-beta.1")!)
       }
-    }.formStyle(.grouped).task {
+    }.formStyle(.grouped).task(id: revision) {
+      picked = []
+      logins = nil
       logins = await Task.detached { Advice.startup(status("/usr/bin/sfltool", "dumpbtm")) }.value
     }
   }
@@ -532,11 +596,7 @@ struct Dashboard: View {
 }
 
 @MainActor enum LoginReview {
-  static let supported = [
-    "Steam", "Battle.net", "Riot Client", "Epic Games Launcher", "Google Chrome", "Brave Browser",
-    "Firefox", "Microsoft Edge", "Arc", "Opera", "Safari", "Claude", "ChatGPT", "Codex",
-    "Antigravity",
-  ]
+  static let supported = StartupPolicy.supported
   static func execute(_ source: String) throws -> NSAppleEventDescriptor {
     var failure: NSDictionary?
     guard let script = NSAppleScript(source: source) else { throw CocoaError(.executableLoad) }

@@ -418,3 +418,28 @@ enum CloudProvider: String, CaseIterable {
     return path.count > root.count && path.starts(with: root)
   }
 }
+
+enum StartupPolicy {
+  static let supported = [
+    "Steam", "Battle.net", "Riot Client", "Epic Games Launcher", "Google Chrome", "Brave Browser",
+    "Firefox", "Microsoft Edge", "Arc", "Opera", "Safari", "Claude", "ChatGPT", "Codex",
+    "Antigravity",
+  ]
+  static func background(_ records: [String]) -> [String] {
+    let suffix = " - background tasks"
+    return Array(
+      Set(
+        records.compactMap { record -> String? in
+          guard record.hasSuffix(" background activity"),
+            let raw = record.components(separatedBy: " · ").first, raw.hasSuffix(suffix)
+          else { return nil }
+          let app = String(raw.dropLast(suffix.count))
+          return supported.contains(app) ? app : nil
+        })
+    ).sorted()
+  }
+  static func exact(_ labels: [String], app: String) -> Bool {
+    supported.contains(app) && labels.contains(app)
+      && !labels.contains(where: { supported.contains($0) && $0 != app })
+  }
+}

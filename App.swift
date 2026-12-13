@@ -53,7 +53,7 @@ struct Dashboard: View {
   @State private var refresh = 0
   @State private var apps = [URL]()
   @State private var checks = [String]()
-  let sections: [Area] = [.cleanup, .duplicates, .files]
+  let sections: [Area] = [.cleanup, .duplicates, .installers, .files]
   var entries: [Entry] { report.rows[area] ?? [] }
   var chosen: [Entry] { entries.filter { selected.contains($0.url) } }
 
@@ -176,7 +176,9 @@ struct Dashboard: View {
                     ? "Caches 7+ days old · Logs 30+ days old"
                     : section == .duplicates
                       ? "Identical content · One copy protected"
-                      : "Personal files over 100 MB or at least 180 days old"
+                      : section == .installers
+                        ? "DMG and PKG files · Manual review only"
+                        : "Personal files over 100 MB or at least 180 days old"
                 )
                 .font(.callout).foregroundStyle(.secondary)
               }
@@ -231,6 +233,11 @@ struct Dashboard: View {
           selected = Set(visible.map(\.url))
         }.disabled(visible.isEmpty)
         Button("Deselect All") { selected.removeAll() }.disabled(selected.isEmpty)
+      }
+      if area == .installers {
+        Text(
+          "DMG files may contain personal data. Installation status is unknown. Review before moving to Trash, or use Organize to keep installers. Identical copies appear in Duplicates."
+        ).font(.callout).foregroundStyle(.secondary)
       }
       if area == .files {
         Text("Size and age alone do not make a file disposable. Review personal files carefully.")

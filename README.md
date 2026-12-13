@@ -36,3 +36,5 @@ Organize previews top-level moves in Downloads, Documents and iCloud Drive by ex
 Choose Type for category folders or Type and format for nested folders such as Images/JPEG or Documents/Word. Preview groups files by destination and supports selecting whole groups. Only confirmed moves create folders.
 
 Performance can request System Events access to review supported browsers, game clients and AI apps in /Applications. Confirm the displayed list to remove those Open at Login entries. Background services, agents and helpers are never changed. Use Login Items in System Settings to add an app back.
+
+Installers lists local DMG and PKG files for manual review regardless of age or size. A disk image may contain personal data. The app does not infer installation status. Duplicate groups are handled separately. Organize can keep these files under Installers or separate DMG and PKG subfolders. Automatic cleanup excludes both formats.

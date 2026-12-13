@@ -138,3 +138,20 @@ precondition(!CloudProvider.apple.allows(driveRoot, home: home))
 precondition(!CloudProvider.google.allows(home, home: home))
 precondition(!CloudProvider.contains(home, under: driveRoot))
 print("Cloud provider boundaries passed")
+
+let downloads = root.appending(path: "Downloads")
+try fm.createDirectory(at: downloads, withIntermediateDirectories: true)
+for name in ["Editor.DMG", "Tool.pkg", "Copy.dmg", "Other.dmg"] {
+  try Data((name == "Copy.dmg" ? "Other.dmg" : name).utf8).write(
+    to: downloads.appending(path: name))
+}
+let simplePlan = try SortMove.plan(downloads)
+let nestedPlan = try SortMove.plan(downloads, detailed: true)
+precondition(simplePlan.count == 4 && simplePlan.allSatisfy { $0.folder == "Installers" })
+precondition(Set(nestedPlan.map(\.folder)) == ["Installers/DMG", "Installers/PKG"])
+let installerReview = try Scan.run(downloads, maintenance: [])
+let candidates = installerReview.rows[.installers] ?? []
+precondition(Set(candidates.map { $0.url.lastPathComponent }) == ["Editor.DMG", "Tool.pkg"])
+precondition(installerReview.rows[.duplicates]?.count == 1)
+precondition(candidates.allSatisfy { !Advice.eligible($0, home: home) })
+print("Installer review, organization and duplicate protection passed")

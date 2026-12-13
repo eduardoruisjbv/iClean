@@ -5,6 +5,7 @@ enum Area: String, CaseIterable, Identifiable {
   case overview = "Overview"
   case cleanup = "Cleanup"
   case duplicates = "Duplicates"
+  case installers = "Installers"
   case files = "Large & old files"
   case organize = "Organize"
   case cloud = "Cloud Cleanup"
@@ -17,6 +18,7 @@ enum Area: String, CaseIterable, Identifiable {
     case .overview: return "rectangle.grid.2x2"
     case .cleanup: return "trash"
     case .duplicates: return "square.on.square"
+    case .installers: return "shippingbox"
     case .files: return "archivebox"
     case .organize: return "folder.badge.gearshape"
     case .cloud: return "icloud"
@@ -79,6 +81,7 @@ struct Report: Sendable {
   }
 }
 enum Scan {
+  static let installerFormats = ["dmg", "pkg"]
   static func hash(_ e: Entry) throws -> Data {
     let f = try FileHandle(forReadingFrom: e.url)
     defer { try? f.close() }
@@ -145,7 +148,10 @@ enum Scan {
         guard
           let v = try? u.resourceValues(forKeys: [
             .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .isUbiquitousItemKey,
-          ]), v.isSymbolicLink != true, v.isPackage != true, cloud || v.isUbiquitousItem != true
+          ]), v.isSymbolicLink != true,
+          v.isPackage != true
+            || (v.isDirectory == false && installerFormats.contains(u.pathExtension.lowercased())),
+          cloud || v.isUbiquitousItem != true
         else {
           it.skipDescendants()
           report.skipped += 1
@@ -185,7 +191,10 @@ enum Scan {
           report.volume += stamp.size
           let entry = Entry(
             url: u, stamp: stamp, type: age >= 180 ? "Older than 6 months" : "Large file")
-          if stamp.size >= 100_000_000 || age >= 180 {
+          if !cloud && installerFormats.contains(u.pathExtension.lowercased()) {
+            report.rows[.installers, default: []].append(
+              Entry(url: u, stamp: stamp, type: u.pathExtension.uppercased()))
+          } else if stamp.size >= 100_000_000 || age >= 180 {
             report.rows[.files, default: []].append(entry)
           }
           buckets[stamp.size, default: []].append(entry)
@@ -224,7 +233,11 @@ enum Scan {
       }
     }
     let copies = Set((report.rows[.duplicates] ?? []).map(\.url))
-    report.rows[.files]?.removeAll { copies.contains($0.url) || report.protected.contains($0.url) }
+    for category in [Area.files, .installers] {
+      report.rows[category]?.removeAll {
+        copies.contains($0.url) || report.protected.contains($0.url)
+      }
+    }
     for key in Array(report.rows.keys) { report.rows[key]?.sort { $0.bytes > $1.bytes } }
     return report
   }
@@ -338,7 +351,7 @@ struct SortMove: Identifiable, Sendable {
       "Documents": "pdf doc docx pages txt rtf xls xlsx numbers ppt pptx keynote key csv odt md",
       "Videos": "mov mp4 m4v mkv avi webm mpg mpeg", "Audio": "wav mp3 m4a aac flac ogg aiff",
       "Archives": "zip rar tar gz 7z",
-      "Installers": "dmg pkg",
+      "Installers": Scan.installerFormats.joined(separator: " "),
     ]
     let fm = FileManager.default
     let root = base.resolvingSymlinksInPath()

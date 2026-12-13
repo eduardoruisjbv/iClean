@@ -171,7 +171,8 @@ enum Scan {
         if report.scanned % 250 == 0 { progress(report.scanned) }
         let age = (now - stamp.modified) / 86400
         if i > additional.count {
-          guard age >= 30, stamp.size >= 65536,
+          let minimumDays = base.lastPathComponent == "Caches" && !maintenanceOnly ? 7 : 30
+          guard age >= minimumDays, stamp.size >= 65536,
             !["db", "sqlite", "sqlite3", "wal", "shm", "plist"].contains(
               u.pathExtension.lowercased()), !u.lastPathComponent.hasSuffix("-wal"),
             !u.lastPathComponent.hasSuffix("-shm")

@@ -172,7 +172,7 @@ struct Dashboard: View {
                 Text(section.rawValue).font(.headline)
                 Text(
                   section == .cleanup
-                    ? "Caches and logs at least 30 days old"
+                    ? "Caches 7+ days old · Logs 30+ days old"
                     : section == .duplicates
                       ? "Identical content · One copy protected"
                       : "Personal files over 100 MB or at least 180 days old"

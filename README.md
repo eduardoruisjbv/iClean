@@ -3,7 +3,7 @@ Native SwiftUI storage review for Apple Silicon on macOS 26+. Open source under 
 
 ## Install
 
-[Download the Apple Silicon beta](https://github.com/eduardoruisjbv/iClean/releases/tag/v0.2.0-beta.2). Open the DMG and drag iClean to Applications. The app is ad hoc signed and has not been notarized by Apple. Gatekeeper may prevent launch. A SHA-256 checksum accompanies the disk image. Review all proposed changes and keep backups, especially for synced folders.
+[Download the Apple Silicon beta](https://github.com/eduardoruisjbv/iClean/releases/tag/v0.2.0-beta.3). Open the DMG and drag iClean to Applications. The app is ad hoc signed and has not been notarized by Apple. Gatekeeper may prevent launch. A SHA-256 checksum accompanies the disk image. Review all proposed changes and keep backups, especially for synced folders.
 
 ## Build and test
 
@@ -13,7 +13,7 @@ Run isolated checks with `swiftc Scan.swift Tests/main.swift -o /tmp/iCleanTests
 
 ## Features
 
-Scan Mac checks the home and Shared folders for current-user files on demand, plus user caches and logs. Other accounts and protected system data are excluded. Files at least 100 MB or 180 days old appear for manual review. Matching sizes trigger streaming SHA-256 and byte comparison. One path per duplicate group is reserved. User cache and log review includes files at least 30 days old and 64 KiB. Age does not establish that a file is disposable. Close related apps before cleanup.
+Scan Mac checks the home and Shared folders for current-user files on demand, plus user caches and logs. Other accounts and protected system data are excluded. Files at least 100 MB or 180 days old appear for manual review. Matching sizes trigger streaming SHA-256 and byte comparison. One path per duplicate group is reserved. Manual review includes user caches at least 7 days old and logs at least 30 days old, with a minimum size of 64 KiB. Age does not establish that a file is disposable. Close related apps before cleanup.
 
 After a manual cleanup, remaining results stay available in the current session. Nothing is selected automatically. Review paths before confirming. Selected files are checked again before moving to Trash. Sizes are logical and may differ from space recovered. Results exclude hidden files, packages, links, cloud items and some development and system directories. Avoid actively changing folders. No telemetry. The optional login job exits after checking for maintenance.
 

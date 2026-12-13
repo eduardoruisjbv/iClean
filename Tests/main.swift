@@ -110,3 +110,22 @@ precondition(
   session.rows[.duplicates]?.isEmpty == true && session.volume == originalVolume - copyRow.bytes)
 precondition(session.protected == auto.protected)
 print("Consecutive cleanup without rescanning passed")
+
+let logs = home.appending(path: "Library/Logs")
+try fm.createDirectory(at: logs, withIntermediateDirectories: true)
+for (dir, days, name) in [
+  (cache, 6, "recent.tmp"), (cache, 7, "week.tmp"), (logs, 29, "recent.log"),
+  (logs, 30, "month.log"),
+] {
+  let file = dir.appending(path: name)
+  try Data(repeating: 3, count: 65536).write(to: file)
+  try fm.setAttributes(
+    [.modificationDate: Date(timeIntervalSinceNow: -Double(days) * 86400)], ofItemAtPath: file.path)
+}
+let manual = try Scan.mac(home: home, shared: shared) { _ in }
+let names = Set((manual.rows[.cleanup] ?? []).map { $0.url.lastPathComponent })
+precondition(names.contains("week.tmp") && names.contains("month.log"))
+precondition(!names.contains("recent.tmp") && !names.contains("recent.log"))
+let week = manual.rows[.cleanup]!.first { $0.url.lastPathComponent == "week.tmp" }!
+precondition(!Advice.eligible(week, home: home))
+print("Manual cache and log age boundaries and automatic exclusion passed")

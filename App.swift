@@ -54,6 +54,9 @@ struct Dashboard: View {
   @State private var confirmBackground = false
   @State private var backgroundNote = ""
   @State private var running = false
+  @State private var waitingForAccess = false
+  @State private var permissionTask: Task<Void, Never>?
+  @State private var trusted = AXIsProcessTrusted()
   @State private var logins: [String]?
   @State private var dates = [URL: Date]()
   @State private var refresh = 0
@@ -364,6 +367,48 @@ struct Dashboard: View {
     }
   }
 
+  func performBackground(_ requested: [String]) {
+    guard !running, !requested.isEmpty else { return }
+    running = true
+    permissionTask = Task { @MainActor in
+      defer {
+        running = false
+        waitingForAccess = false
+        permissionTask = nil
+      }
+      trusted = AXIsProcessTrusted()
+      if !trusted {
+        waitingForAccess = true
+        backgroundNote =
+          "Waiting for Accessibility. Enable iClean in System Settings. If access is already on, remove the older entry and add this copy."
+        let options =
+          [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
+        _ = AXIsProcessTrustedWithOptions(options)
+        let deadline = Date().addingTimeInterval(120)
+        while !Task.isCancelled && Date() < deadline && !AXIsProcessTrusted() {
+          try? await Task.sleep(for: .milliseconds(600))
+        }
+        trusted = AXIsProcessTrusted()
+        waitingForAccess = false
+        guard !Task.isCancelled, trusted, Date() < deadline, area == .performance else {
+          backgroundNote = "No switches changed. Retry after granting Accessibility."
+          return
+        }
+      }
+      backgroundNote = "Checking switches in System Settings…"
+      SMAppService.openSystemSettingsLoginItems()
+      let changed = await Task.detached { await Background.disable(requested) }.value
+      let remaining = requested.filter { !changed.contains($0) }
+      backgroundNote =
+        String(changed.count) + " verified off."
+        + (remaining.isEmpty
+          ? "" : " Review manually in Login Items: " + remaining.joined(separator: ", "))
+      picked = []
+      revision += 1
+      NSApp.activate(ignoringOtherApps: true)
+    }
+  }
+
   var performance: some View {
     Form {
       LabeledContent("Logical CPUs", value: String(ProcessInfo.processInfo.activeProcessorCount))
@@ -413,6 +458,12 @@ struct Dashboard: View {
         if !loginSummary.isEmpty { Text(loginSummary).font(.callout) }
       }
       Section("Background activity") {
+        if !trusted {
+          Label(
+            "Accessibility required · Enable this copy of iClean when prompted.",
+            systemImage: "lock"
+          ).foregroundStyle(.orange)
+        }
         Text(
           "These apps can work without a window. Turning them off may interrupt updates and notifications."
         ).font(.callout)
@@ -437,37 +488,13 @@ struct Dashboard: View {
             }
             .alert("Turn off background activity?", isPresented: $confirmBackground) {
               Button("Cancel", role: .cancel) {}
-              Button("Continue") {
-                guard AXIsProcessTrusted() else {
-                  backgroundNote =
-                    "Accessibility permission required for automatic changes. Enable iClean in Privacy & Security, then try again. You can also change switches manually."
-                  NSWorkspace.shared.open(
-                    URL(
-                      string:
-                        "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
-                    )!)
-                  return
-                }
-                let requested = pending
-                running = true
-                SMAppService.openSystemSettingsLoginItems()
-                Task {
-                  let changed = await Task.detached { await Background.disable(requested) }.value
-                  let remaining = requested.filter { !changed.contains($0) }
-                  backgroundNote =
-                    String(changed.count) + " verified off."
-                    + (remaining.isEmpty
-                      ? ""
-                      : " Review manually in Login Items: " + remaining.joined(separator: ", "))
-                  running = false
-                  picked = []
-                  revision += 1
-                }
+              Button(AXIsProcessTrusted() ? "Turn Off" : "Request Access and Continue") {
+                performBackground(pending)
               }
             } message: {
               Text(
                 pending.joined(separator: ", ")
-                  + ". Requires Accessibility access. Leave Login Items in front. Only exact matches are changed. Restore switches in System Settings."
+                  + ". If you grant Accessibility within two minutes, iClean will continue automatically. Keep Login Items in front. Only exact matches are changed. Restore switches in System Settings."
               )
             }
           }
@@ -480,6 +507,24 @@ struct Dashboard: View {
           Button("Refresh") { revision += 1 }
         }
       }.disabled(running)
+        .onReceive(
+          NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+        ) { _ in trusted = AXIsProcessTrusted() }
+        .onDisappear { if waitingForAccess { permissionTask?.cancel() } }
+      if waitingForAccess {
+        HStack {
+          Button("Open Accessibility") {
+            NSWorkspace.shared.open(
+              URL(
+                string:
+                  "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+          }
+          Button("Show iClean in Finder") {
+            NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+          }
+          Button("Cancel request") { permissionTask?.cancel() }
+        }
+      }
       Section("More tools for Mac") {
         Link(
           "iGameMode · Game profiles",

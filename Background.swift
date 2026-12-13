@@ -50,12 +50,20 @@ enum Background {
   }
   static func disable(_ names: [String]) async -> Set<String> {
     guard AXIsProcessTrusted() else { return [] }
-    try? await Task.sleep(for: .seconds(1.5))
-    guard
-      let settings = NSRunningApplication.runningApplications(
+    var ready: NSRunningApplication?
+    let deadline = Date().addingTimeInterval(12)
+    while Date() < deadline && !Task.isCancelled {
+      try? await Task.sleep(for: .milliseconds(400))
+      if let app = NSRunningApplication.runningApplications(
         withBundleIdentifier: "com.apple.systempreferences"
-      ).first, settings.isActive
-    else { return [] }
+      ).first, app.isActive,
+        names.contains(where: { !switches(app.processIdentifier, app: $0).isEmpty })
+      {
+        ready = app
+        break
+      }
+    }
+    guard let settings = ready else { return [] }
     var changed = Set<String>()
     for name in names {
       guard !Task.isCancelled, settings.isActive else { break }

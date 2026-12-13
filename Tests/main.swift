@@ -94,3 +94,19 @@ precondition(!fm.fileExists(atPath: sorting.appending(path: "Documents").path))
 try deep.first { $0.folder == "Documents/Word" }!.apply()
 precondition(fm.fileExists(atPath: sorting.appending(path: "Documents/Word/file.docx").path))
 print("Type and format preview and nested move passed")
+
+var session = auto
+let cacheRow = session.rows[.cleanup]!.first!
+let copyRow = session.rows[.duplicates]!.first!
+let originalVolume = session.volume
+session.removeTrashed([cacheRow.url])
+precondition(session.root == auto.root && session.rows[.cleanup]?.isEmpty == true)
+precondition(
+  session.rows[.duplicates]?.first?.url == copyRow.url && session.volume == originalVolume)
+session.removeTrashed([])
+precondition(session.rows[.duplicates]?.count == 1)
+session.removeTrashed([copyRow.url])
+precondition(
+  session.rows[.duplicates]?.isEmpty == true && session.volume == originalVolume - copyRow.bytes)
+precondition(session.protected == auto.protected)
+print("Consecutive cleanup without rescanning passed")

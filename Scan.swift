@@ -64,6 +64,17 @@ struct Report: Sendable {
   var protected = Set<URL>()
   var volume: Int64 = 0
   var root: URL?
+
+  mutating func removeTrashed(_ urls: Set<URL>) {
+    guard !urls.isEmpty else { return }
+    for key in Array(rows.keys) {
+      rows[key]?.removeAll { entry in
+        guard urls.contains(entry.url) else { return false }
+        if key != .cleanup { volume = max(0, volume - entry.bytes) }
+        return true
+      }
+    }
+  }
 }
 enum Scan {
   static func hash(_ e: Entry) throws -> Data {

@@ -506,15 +506,19 @@ struct Dashboard: View {
     let keep = report.protected
     note = "Rechecking selected files…"
     Task {
-      let count = await Task.detached {
-        (try? Scan.move(items, protected: keep) { url in
+      let moved = await Task.detached {
+        var completed = Set<URL>()
+        _ = try? Scan.move(items, protected: keep) { url in
           try FileManager.default.trashItem(at: url, resultingItemURL: nil)
-        }) ?? 0
+          completed.insert(url)
+        }
+        return completed
       }.value
-      reset()
-      area = .overview
+      report.removeTrashed(moved)
+      selected.removeAll()
       moving = false
-      note = "\(count) moved to Trash · \(items.count - count) skipped. Scan again to refresh."
+      note =
+        "\(moved.count) moved to Trash · \(items.count - moved.count) skipped · \(entries.count) remaining in this category"
     }
   }
 }

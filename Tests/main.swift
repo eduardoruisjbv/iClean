@@ -82,3 +82,15 @@ precondition(collision.isEmpty)
 let cloud = try Scan.run(sorting, maintenance: [], cloud: true)
 precondition(cloud.scanned == 2)
 print("Organization, collision and local cloud fixture passed")
+for name in ["file.docx", "example.pdf", "clip.mp4", "test.PNG", "song.wav"] {
+  try Data("test".utf8).write(to: sorting.appending(path: name))
+}
+let deep = try SortMove.plan(sorting, detailed: true)
+precondition(
+  Set(deep.map(\.folder)) == [
+    "Documents/Word", "Documents/PDF", "Videos/MP4", "Images/PNG", "Images/JPEG", "Audio/WAV",
+  ])
+precondition(!fm.fileExists(atPath: sorting.appending(path: "Documents").path))
+try deep.first { $0.folder == "Documents/Word" }!.apply()
+precondition(fm.fileExists(atPath: sorting.appending(path: "Documents/Word/file.docx").path))
+print("Type and format preview and nested move passed")

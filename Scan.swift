@@ -313,11 +313,13 @@ struct SortMove: Identifiable, Sendable {
   let id: URL
   let target: URL
   let stamp: FileStamp
-  static func plan(_ base: URL) throws -> [Self] {
+  let folder: String
+  static func plan(_ base: URL, detailed: Bool = false) throws -> [Self] {
     let groups = [
-      "Images": "jpg jpeg png heic tif webp gif",
-      "Documents": "pdf doc docx pages txt rtf xls xlsx numbers ppt pptx keynote key",
-      "Media": "mov mp4 m4v mkv wav mp3 m4a", "Archives": "zip rar tar gz 7z",
+      "Images": "jpg jpeg png heic heif tif tiff webp gif svg avif bmp",
+      "Documents": "pdf doc docx pages txt rtf xls xlsx numbers ppt pptx keynote key csv odt md",
+      "Videos": "mov mp4 m4v mkv avi webm mpg mpeg", "Audio": "wav mp3 m4a aac flac ogg aiff",
+      "Archives": "zip rar tar gz 7z",
       "Installers": "dmg pkg",
     ]
     let fm = FileManager.default
@@ -330,12 +332,22 @@ struct SortMove: Identifiable, Sendable {
           $0.value.split(separator: " ").contains(Substring(u.pathExtension.lowercased()))
         })?.key
       else { return nil }
-      let target = root.appending(path: group).appending(path: u.lastPathComponent)
+      let ext = u.pathExtension.lowercased()
+      let format =
+        [
+          "jpg": "JPEG", "jpeg": "JPEG", "doc": "Word", "docx": "Word", "xls": "Excel",
+          "xlsx": "Excel", "ppt": "PowerPoint", "pptx": "PowerPoint", "txt": "Text", "tif": "TIFF",
+          "pages": "Pages", "numbers": "Numbers", "key": "Keynote",
+        ][ext] ?? ext.uppercased()
+      var destination = root.appending(path: group)
+      if detailed { destination.append(path: format) }
+      let target = destination.appending(path: u.lastPathComponent)
       guard !fm.fileExists(atPath: target.path),
         target.deletingLastPathComponent().resolvingSymlinksInPath().path
           == target.deletingLastPathComponent().path
       else { return nil }
-      return Self(id: u, target: target, stamp: stamp)
+      return Self(
+        id: u, target: target, stamp: stamp, folder: detailed ? group + "/" + format : group)
     }.sorted { $0.id.path < $1.id.path }
   }
   func apply() throws {

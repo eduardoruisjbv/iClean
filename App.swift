@@ -45,6 +45,9 @@ struct Dashboard: View {
   @State private var registered = false
   @State private var confirmAuto = false
   @State private var started = false
+  @State private var eligibleLogin = [String]()
+  @State private var confirmLogin = false
+  @State private var loginSummary = ""
   @State private var logins: [String]?
   @State private var dates = [URL: Date]()
   @State private var refresh = 0
@@ -287,6 +290,13 @@ struct Dashboard: View {
     VStack {
       Text("Review apps last opened 90+ days ago. Use the magnifier to manage them in Finder.")
         .foregroundStyle(.secondary)
+      if !apps.isEmpty {
+        let count = apps.filter { recommend($0) }.count
+        Text(
+          String(count) + " removal suggestions · " + String(apps.filter { dates[$0] == nil }.count)
+            + " apps without usage history"
+        ).font(.caption).foregroundStyle(.secondary)
+      }
       TextField("Find an application", text: $query)
       List(
         apps.filter {
@@ -367,6 +377,34 @@ struct Dashboard: View {
         Text(
           "Background activity can support notifications without opening a window. Keep drivers and input tools enabled."
         ).font(.caption).foregroundStyle(.secondary)
+        Button("Resolve All Eligible Login Items…") {
+          do {
+            eligibleLogin = try LoginReview.read()
+            loginSummary =
+              eligibleLogin.isEmpty
+              ? "No matching Open at Login entries. Background services require manual review." : ""
+            confirmLogin = !eligibleLogin.isEmpty
+          } catch { loginSummary = error.localizedDescription }
+        }.alert("Remove these apps from Open at Login?", isPresented: $confirmLogin) {
+          Button("Cancel", role: .cancel) {}
+          Button("Remove from Login") {
+            do {
+              let n = try LoginReview.apply(eligibleLogin)
+              loginSummary =
+                String(n) + " removed from Open at Login. Background services unchanged."
+              Task {
+                logins = await Task.detached {
+                  Advice.startup(status("/usr/bin/sfltool", "dumpbtm"))
+                }.value
+              }
+            } catch { loginSummary = error.localizedDescription }
+          }
+        } message: {
+          Text(
+            eligibleLogin.joined(separator: ", ")
+              + ". Apps stay installed. You can add them again in Login Items.")
+        }
+        if !loginSummary.isEmpty { Text(loginSummary).font(.callout) }
         Link(
           "Manage login items",
           destination: URL(
@@ -478,5 +516,51 @@ struct Dashboard: View {
       moving = false
       note = "\(count) moved to Trash · \(items.count - count) skipped. Scan again to refresh."
     }
+  }
+}
+
+@MainActor enum LoginReview {
+  static let supported = [
+    "Steam", "Battle.net", "Riot Client", "Epic Games Launcher", "Google Chrome", "Brave Browser",
+    "Firefox", "Microsoft Edge", "Arc", "Opera", "Safari", "Claude", "ChatGPT", "Codex",
+    "Antigravity",
+  ]
+  static func execute(_ source: String) throws -> NSAppleEventDescriptor {
+    var failure: NSDictionary?
+    guard let script = NSAppleScript(source: source) else { throw CocoaError(.executableLoad) }
+    let result = script.executeAndReturnError(&failure)
+    if let failure {
+      throw NSError(
+        domain: "LoginReview", code: 1,
+        userInfo: [
+          NSLocalizedDescriptionKey: failure[NSAppleScript.errorMessage] as? String
+            ?? "Check Automation permissions."
+        ])
+    }
+    return result
+  }
+  static func read() throws -> [String] {
+    let list = try execute("tell application \"System Events\" to get path of every login item")
+    let paths = (0..<list.numberOfItems).compactMap { list.atIndex($0 + 1)?.stringValue }
+    return supported.filter { paths.contains("/Applications/" + $0 + ".app") }
+  }
+  static func apply(_ names: [String]) throws -> Int {
+    let current = try read()
+    let targets = current.filter { names.contains($0) }
+    for app in targets {
+      _ = try execute(
+        """
+        tell application "System Events"
+        repeat with candidate in (get every login item)
+        if path of candidate is "/Applications/\(app).app" then
+        delete candidate
+        exit repeat
+        end if
+        end repeat
+        end tell
+        """)
+    }
+    let remaining = try read()
+    return targets.filter { !remaining.contains($0) }.count
   }
 }

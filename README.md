@@ -23,3 +23,7 @@ Applications prioritizes Spotlight last-use records at least 90 days old, exclud
 Install in Applications before registering the optional login agent from Cleanup. Enable weekly cleanup first. macOS may request approval in Login Items. Registration can trigger an immediate check. The agent uses the same weekly preference and exits without opening a window. There is no persistent monitor.
 
 Organize previews top-level moves in Downloads, Documents and iCloud Drive by extension. Review the selection and confirm to move files. Existing names are skipped. Synced changes may propagate to other devices. The separate recursive iCloud duplicate check is read-only and skips dataless files. No download is explicitly requested. Cloud-only items are outside the report. The local tests use temporary folders, not a live iCloud account.
+
+Choose Type for category folders or Type and format for nested folders such as Images/JPEG or Documents/Word. Preview groups files by destination and supports selecting whole groups. Only confirmed moves create folders.
+
+Performance can request System Events access to review supported browsers, game clients and AI apps in /Applications. Confirm the displayed list to remove those Open at Login entries. Background services, agents and helpers are never changed. Use Login Items in System Settings to add an app back.

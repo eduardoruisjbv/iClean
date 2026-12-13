@@ -2,6 +2,7 @@ import SwiftUI
 
 struct Organizer: View {
   let changed: () -> Void
+  @State private var detailed = false
   @State private var location = 0
   @State private var moves = [SortMove]()
   @State private var copies = [Entry]()
@@ -23,8 +24,14 @@ struct Organizer: View {
         Text("Documents").tag(1)
         Text("iCloud Drive").tag(2)
       }.pickerStyle(.segmented).disabled(busy).onChange(of: location) { clear() }
+      Picker("Group by", selection: $detailed) {
+        Text("Type").tag(false)
+        Text("Type and format").tag(true)
+      }.pickerStyle(.segmented).disabled(busy).onChange(of: detailed) { clear() }
       Text(
-        "Sort downloaded files at the top level into folders by type. Changes in synced folders appear on other devices."
+        detailed
+          ? "Images / JPEG   ·   Documents / Word   ·   Videos / MP4"
+          : "Images   ·   Documents   ·   Videos   ·   Audio   ·   Archives   ·   Installers"
       ).foregroundStyle(.secondary)
       HStack {
         Button("Preview organization") { preview(false) }.disabled(busy)
@@ -45,15 +52,37 @@ struct Organizer: View {
           }
         }
       } else {
-        List(moves) { item in
-          Toggle(
-            isOn: Binding(
-              get: { selected.contains(item.id) },
-              set: { if $0 { selected.insert(item.id) } else { selected.remove(item.id) } })
-          ) {
-            Text(item.id.lastPathComponent)
-            Text("→ " + item.target.deletingLastPathComponent().lastPathComponent).foregroundStyle(
-              .secondary)
+        let groups = Dictionary(grouping: moves, by: { $0.folder })
+        List {
+          ForEach(groups.keys.sorted(), id: \.self) { folder in
+            let files = groups[folder] ?? []
+            Section {
+              ForEach(files) { item in
+                Toggle(
+                  item.id.lastPathComponent,
+                  isOn: Binding(
+                    get: { selected.contains(item.id) },
+                    set: { if $0 { selected.insert(item.id) } else { selected.remove(item.id) } })
+                ).padding(.leading, detailed ? 32 : 16)
+              }
+            } header: {
+              HStack {
+                Label(
+                  folder.replacingOccurrences(of: "/", with: "  ›  "), systemImage: "folder.fill"
+                ).foregroundStyle(Color.accentColor)
+                Spacer()
+                let ids = Set(files.map(\.id))
+                let all = ids.isSubset(of: selected)
+                Button(all ? "Deselect folder" : "Select folder") {
+                  if all { selected.subtract(ids) } else { selected.formUnion(ids) }
+                }.buttonStyle(.link)
+              }
+            }
+          }
+        }.overlay {
+          if moves.isEmpty && !busy && message.isEmpty {
+            Text("Preview the top-level files here. Folders are created only when you move files.")
+              .foregroundStyle(.secondary)
           }
         }
         HStack {
@@ -83,6 +112,7 @@ struct Organizer: View {
     clear()
     busy = true
     let root = base
+    let nested = detailed
     worker = Task {
       defer {
         busy = false
@@ -103,7 +133,9 @@ struct Organizer: View {
             "Read only · " + String(copies.count) + " exact copies · " + String(r.skipped)
             + " skipped. Cloud-only files excluded."
         } else {
-          moves = try await Task.detached(priority: .utility) { try SortMove.plan(root) }.value
+          moves = try await Task.detached(priority: .utility) {
+            try SortMove.plan(root, detailed: nested)
+          }.value
           message =
             String(moves.count)
             + " eligible files · Existing destinations and unknown formats skipped"

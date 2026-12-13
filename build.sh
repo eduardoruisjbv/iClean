@@ -11,6 +11,7 @@ swiftc -O -target arm64-apple-macosx26.0 App.swift Scan.swift Organizer.swift ma
 xcrun actool Slate.icon --compile "$app/Resources" --app-icon Slate --platform macosx --minimum-deployment-target 26.0 --output-partial-info-plist "$temp/icons.plist"
 cat > "$app/Info.plist" <<'PLIST'
 <plist version="1.0"><dict>
+<key>NSAppleEventsUsageDescription</key><string>Review Open at Login apps and remove only confirmed startup entries with System Events.</string>
 <key>CFBundleExecutable</key><string>iClean</string>
 <key>CFBundleName</key><string>iClean</string>
 <key>CFBundleIdentifier</key><string>io.github.eduardoruisjbv.iClean</string>

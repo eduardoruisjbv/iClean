@@ -36,3 +36,36 @@ precondition(
       == staleCache.resolvingSymlinksInPath().path
     && auto.scanned == 3)
 print("Automatic scope and cache classification passed")
+let now = Date()
+let old = now.addingTimeInterval(-100 * 86400)
+precondition(!Advice.unused("LinearMouse.app", last: old))
+precondition(!Advice.unused("Example.app", last: nil))
+precondition(Advice.unused("Example.app", last: old))
+let fixture = """
+  Records for UID 501 :
+  Name: Steam
+  Type: login item (0x4)
+  Disposition: [enabled, allowed, notified]
+  Name: LinearMouse
+  Type: login item (0x4)
+  Disposition: [enabled, allowed, notified]
+  Name: Claude
+  Type: background tasks (0x2000)
+  Disposition: [disabled, allowed, notified]
+  Records for UID 502 :
+  Name: Safari
+  Type: login item (0x4)
+  Disposition: [enabled, allowed, notified]
+  """
+precondition(Advice.startup(fixture, uid: 501) == ["Steam · Game client login item"])
+for file in [
+  cache.appending(path: "a.tmp"), cache.appending(path: "doc.pdf"),
+  home.appending(path: "personal.tmp"),
+] {
+  try Data(repeating: 2, count: 66000).write(to: file)
+  try fm.setAttributes([.modificationDate: old], ofItemAtPath: file.path)
+}
+let only = try Scan.run(home, maintenance: [cache], maintenanceOnly: true)
+let targets = (only.rows[.cleanup] ?? []).filter { Advice.eligible($0, home: home) }
+precondition(only.scanned == 3 && targets.map { $0.url.lastPathComponent } == ["a.tmp"])
+print("Usage, startup and opt-in automation checks passed")

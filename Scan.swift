@@ -12,7 +12,7 @@ enum Area: String, CaseIterable, Identifiable {
   var id: String { rawValue }
   var symbol: String {
     switch self {
-    case .overview: return "sparkles"
+    case .overview: return "rectangle.grid.2x2"
     case .cleanup: return "trash"
     case .duplicates: return "square.on.square"
     case .files: return "archivebox"
@@ -96,7 +96,7 @@ enum Scan {
   }
 
   static func run(
-    _ root: URL, maintenance: [URL], additional: [URL] = [],
+    _ root: URL, maintenance: [URL], additional: [URL] = [], maintenanceOnly: Bool = false,
     progress: @Sendable (Int) -> Void = { _ in }
   )
     throws -> Report
@@ -108,6 +108,7 @@ enum Scan {
     let now = Int(Date().timeIntervalSince1970)
     let fm = FileManager.default
     for (i, base) in ([root] + additional + maintenance).enumerated() {
+      if maintenanceOnly && i <= additional.count { continue }
       var errors = 0
       guard
         let it = fm.enumerator(
@@ -228,5 +229,79 @@ enum Scan {
       } catch is CancellationError { throw CancellationError() } catch { continue }
     }
     return moved
+  }
+}
+
+enum Advice {
+  static func utility(_ name: String) -> Bool {
+    [
+      "linearmouse", "betterdisplay", "1password", "ifan control", "igamemode", "iclean",
+      "karabiner", "driver", "vpn", "backup", "security", "logi options", "password",
+    ].contains { name.localizedCaseInsensitiveContains($0) }
+  }
+  static func unused(_ name: String, last: Date?, now: Date = Date()) -> Bool {
+    guard !utility(name), let last else { return false }
+    return now.timeIntervalSince(last) >= 90 * 86400
+  }
+  static func startup(_ dump: String, uid: Int = Int(getuid())) -> [String] {
+    var result = Set<String>()
+    var mine = false
+    var name = ""
+    var kind = ""
+    for raw in dump.split(separator: "\n") {
+      let line = raw.trimmingCharacters(in: .whitespaces)
+      if line.hasPrefix("Records for UID ") {
+        mine = line.hasPrefix("Records for UID " + String(uid) + " :")
+        name = ""
+        kind = ""
+      }
+      guard mine else { continue }
+      if line.hasPrefix("Name: ") {
+        name = String(line.dropFirst(6))
+        kind = ""
+      }
+      if line.hasPrefix("Type: ") { kind = String(line.dropFirst(6)) }
+      guard line.hasPrefix("Disposition: [enabled, allowed"), !name.isEmpty, !utility(name) else {
+        continue
+      }
+      let login = kind.contains("login item")
+      guard login || kind.contains("background tasks") || kind.contains("legacy agent") else {
+        continue
+      }
+      let lower = name.lowercased()
+      guard !["update", "install", "crash"].contains(where: lower.contains) else { continue }
+      for (group, brands) in [
+        (
+          "Browser",
+          ["google chrome", "firefox", "brave", "microsoft edge", "arc", "safari", "opera"]
+        ), ("Game client", ["steam", "battle.net", "riot client", "epic games"]),
+        ("AI app", ["chatgpt", "claude", "codex", "gemini", "antigravity"]),
+      ] {
+        if brands.contains(where: {
+          lower == $0 || lower.hasPrefix($0 + " ") || lower.hasPrefix($0 + ".")
+        }) {
+          result.insert(name + " · " + group + (login ? " login item" : " background activity"))
+        }
+      }
+    }
+    return result.sorted()
+  }
+  static func eligible(_ item: Entry, home: URL = .homeDirectory, now: Date = Date()) -> Bool {
+    let file = item.url.standardizedFileURL
+    let ext = file.pathExtension.lowercased()
+    let prefix = home.resolvingSymlinksInPath().appending(path: "Library").path + "/"
+    return now.timeIntervalSince1970 - Double(item.stamp.modified) >= 90 * 86400
+      && item.keeper == nil
+      && ((file.path.hasPrefix(prefix + "Caches/") && ["tmp", "cache"].contains(ext))
+        || (file.path.hasPrefix(prefix + "Logs/") && ext == "log"))
+  }
+  static func automatic() throws -> (Int, Int) {
+    let roots = ["Caches", "Logs"].map { URL.homeDirectory.appending(path: "Library/" + $0) }
+    let report = try Scan.run(.homeDirectory, maintenance: roots, maintenanceOnly: true)
+    let items = (report.rows[.cleanup] ?? []).filter { eligible($0) }
+    let count = try Scan.move(items, protected: []) {
+      try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
+    }
+    return (count, items.count - count + report.skipped)
   }
 }

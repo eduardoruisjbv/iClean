@@ -1,3 +1,4 @@
+import CoreServices
 import SwiftUI
 
 @main struct CleanApp: App {
@@ -33,9 +34,16 @@ struct Dashboard: View {
   @State private var selected = Set<URL>()
   @State private var job: Task<Report, Error>?
   @State private var moving = false
-  @State private var note = "Nothing moves to Trash without your review."
+  @State private var note = "Select files to review before moving them to Trash."
   @State private var query = ""
   @State private var review = false
+  @AppStorage("weeklyCleanup") private var weekly = false
+  @AppStorage("lastCleanup") private var lastCleanup = 0.0
+  @State private var confirmAuto = false
+  @State private var started = false
+  @State private var logins: [String]?
+  @State private var dates = [URL: Date]()
+  @State private var refresh = 0
   @State private var apps = [URL]()
   @State private var checks = [String]()
   let sections: [Area] = [.cleanup, .duplicates, .files]
@@ -63,6 +71,34 @@ struct Dashboard: View {
       }.padding(24)
     }
     .disabled(moving)
+    .task {
+      guard !started else { return }
+      started = true
+      guard weekly, Date().timeIntervalSince1970 - lastCleanup >= 7 * 86400 else { return }
+      moving = true
+      note = "Checking old cache and log files…"
+      defer { moving = false }
+      do {
+        let (count, skipped) = try await Task.detached(priority: .utility) {
+          try Advice.automatic()
+        }.value
+        lastCleanup = Date().timeIntervalSince1970
+        note =
+          "Automatic cleanup · " + String(count) + " moved to Trash · " + String(skipped)
+          + " skipped"
+      } catch { note = error.localizedDescription }
+    }
+    .alert("Enable automatic cleanup?", isPresented: $confirmAuto) {
+      Button("Cancel", role: .cancel) {}
+      Button("Enable") {
+        weekly = true
+        lastCleanup = 0
+      }
+    } message: {
+      Text(
+        "On the next launch and at most once a week after that, move .tmp and .cache files in your user caches and .log files in your user logs to Trash without review. Only files at least 90 days old and 64 KB qualify. Trash is never emptied."
+      )
+    }
     .onChange(of: area) {
       selected.removeAll()
       query = ""
@@ -151,9 +187,29 @@ struct Dashboard: View {
 
   var results: some View {
     VStack(alignment: .leading) {
-      TextField("Filter by path", text: $query)
-      List(entries.filter { query.isEmpty || $0.url.path.localizedCaseInsensitiveContains(query) })
-      { item in
+      if area == .cleanup {
+        Toggle(
+          "Automatic cleanup on launch · Once a week",
+          isOn: Binding(
+            get: { weekly }, set: { if $0 { confirmAuto = true } else { weekly = false } }))
+        Text("Only old cache and log files · 90 days or older · Moves to Trash").font(.caption)
+          .foregroundStyle(.secondary)
+      }
+      let visible = entries.filter {
+        query.isEmpty || $0.url.path.localizedCaseInsensitiveContains(query)
+      }
+      HStack {
+        TextField("Filter by path", text: $query).onChange(of: query) { selected.removeAll() }
+        Button(query.isEmpty ? "Select All" : "Select Matches") {
+          selected = Set(visible.map(\.url))
+        }.disabled(visible.isEmpty)
+        Button("Deselect All") { selected.removeAll() }.disabled(selected.isEmpty)
+      }
+      if area == .files {
+        Text("Size and age alone do not make a file disposable. Review personal files carefully.")
+          .font(.caption)
+      }
+      List(visible) { item in
         HStack {
           Toggle(
             item.url.lastPathComponent,
@@ -200,8 +256,14 @@ struct Dashboard: View {
     }.help("Reveal in Finder").buttonStyle(.borderless)
   }
 
+  func recommend(_ u: URL) -> Bool {
+    Advice.unused(u.lastPathComponent, last: dates[u])
+      && !NSWorkspace.shared.runningApplications.contains { $0.bundleURL?.path == u.path }
+  }
   var applications: some View {
     VStack {
+      Text("Review apps last opened 90+ days ago. Use the magnifier to manage them in Finder.")
+        .foregroundStyle(.secondary)
       TextField("Find an application", text: $query)
       List(
         apps.filter {
@@ -211,7 +273,14 @@ struct Dashboard: View {
         HStack {
           Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(
             width: 32, height: 32)
-          Text(url.deletingPathExtension().lastPathComponent)
+          VStack(alignment: .leading) {
+            Text(url.deletingPathExtension().lastPathComponent)
+            Text(
+              dates[url].map { "Last opened " + $0.formatted(date: .abbreviated, time: .omitted) }
+                ?? "Last opened unknown"
+            ).font(.caption).foregroundStyle(.secondary)
+          }
+          if recommend(url) { Text("Review for removal").foregroundStyle(.orange) }
           Spacer()
           Text(
             Bundle(url: url)?.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
@@ -220,8 +289,12 @@ struct Dashboard: View {
         }
       }
     }.task {
-      apps = await Task.detached {
-        [URL(fileURLWithPath: "/Applications"), URL.homeDirectory.appending(path: "Applications")]
+      let inventory = await Task.detached {
+        let urls =
+          [
+            URL(fileURLWithPath: "/Applications"),
+            URL.homeDirectory.appending(path: "Applications"),
+          ]
           .flatMap {
             (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil))
               ?? []
@@ -229,7 +302,18 @@ struct Dashboard: View {
           .filter { $0.pathExtension == "app" }.sorted {
             $0.lastPathComponent < $1.lastPathComponent
           }
+        var history = [URL: Date]()
+        for url in urls {
+          if let item = MDItemCreate(nil, url.path as CFString),
+            let date = MDItemCopyAttribute(item, kMDItemLastUsedDate) as? Date
+          {
+            history[url] = date
+          }
+        }
+        return (urls, history)
       }.value
+      dates = inventory.1
+      apps = inventory.0.sorted { recommend($0) && !recommend($1) }
     }
   }
 
@@ -250,25 +334,75 @@ struct Dashboard: View {
         NSWorkspace.shared.open(
           URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app"))
       }
-      Link(
-        "Manage login items",
-        destination: URL(
-          string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!)
-    }.formStyle(.grouped)
+      Section("Consider opening on demand") {
+        if let logins {
+          if logins.isEmpty { Text("No matching entries found in available records.") }
+          ForEach(logins, id: \.self) { Text($0) }
+        } else {
+          ProgressView()
+        }
+        Text(
+          "Background activity can support notifications without opening a window. Keep drivers and input tools enabled."
+        ).font(.caption).foregroundStyle(.secondary)
+        Link(
+          "Manage login items",
+          destination: URL(
+            string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension")!)
+      }
+      Section("More tools for Mac") {
+        Link(
+          "iGameMode · Game profiles",
+          destination: URL(
+            string: "https://github.com/eduardoruisjbv/iGameMode/releases/tag/v0.1.0-beta.1")!)
+        Link(
+          "iFan Control · Fan curves",
+          destination: URL(
+            string: "https://github.com/eduardoruisjbv/iFan-Control/releases/tag/v0.1.0-beta.1")!)
+      }
+    }.formStyle(.grouped).task {
+      logins = await Task.detached { Advice.startup(status("/usr/bin/sfltool", "dumpbtm")) }.value
+    }
   }
 
   var protection: some View {
     VStack(alignment: .leading) {
-      Text("System settings only. This does not scan for malware.")
-      if checks.isEmpty { ProgressView() }
-      ForEach(checks.indices, id: \.self) { index in
-        GroupBox {
-          Text(checks[index]).frame(maxWidth: .infinity, alignment: .leading).padding()
-        } label: {
-          Text(["Gatekeeper", "FileVault", "System Integrity Protection"][index])
+      HStack {
+        Text("System settings only. This does not scan for malware.")
+        Spacer()
+        Button("Refresh") { refresh += 1 }
+      }
+      ScrollView {
+        if checks.isEmpty { ProgressView() }
+        ForEach(checks.indices, id: \.self) { index in
+          GroupBox {
+            VStack(alignment: .leading, spacing: 6) {
+              Text(checks[index]).textSelection(.enabled)
+              Text(
+                [
+                  "Checks downloaded apps before they run.",
+                  "Protects your startup disk if your Mac is lost.",
+                  "Protects critical macOS files from changes.",
+                ][index]
+              ).foregroundStyle(.secondary)
+              if index == 2 {
+                Link(
+                  "About System Integrity Protection",
+                  destination: URL(string: "https://support.apple.com/102149")!)
+              } else {
+                Link(
+                  index == 0 ? "Open Privacy & Security" : "Open FileVault settings",
+                  destination: URL(
+                    string: "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension"
+                      + (index == 1 ? "?FileVault" : ""))!)
+              }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(8)
+          } label: {
+            Text(["Gatekeeper", "FileVault", "System Integrity Protection"][index])
+          }
         }
       }
-    }.task {
+    }.task(id: refresh) {
+      checks = []
       checks = await Task.detached {
         [
           status("/usr/sbin/spctl", "--status"), status("/usr/bin/fdesetup", "status"),

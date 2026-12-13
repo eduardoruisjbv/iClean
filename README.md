@@ -9,3 +9,11 @@ Scan Mac checks the home and Shared folders for current-user files on demand, pl
 Nothing is selected automatically. Review paths before confirming. Selected files are checked again before moving to Trash. Sizes are logical and may differ from space recovered. Results exclude hidden files, packages, links, cloud items and some development and system directories. Avoid actively changing folders. No telemetry or background service.
 
 Applications offers inventory and Finder reveal. Performance shows a snapshot and system shortcuts. Protection reads system settings only. This preview does not include malware detection, application removal or updates, or automatic system tuning.
+
+## Review and automation
+
+Select All applies to the current category. Select Matches applies to filtered results only. Changing the filter clears the selection. Personal files require manual review.
+
+Cleanup offers optional automatic maintenance, off by default. When enabled, the next launch and subsequent launches at least seven days apart move eligible files to Trash without another prompt. Only user Library/Caches (.tmp and .cache) and Library/Logs (.log) files at least 90 days old and 64 KiB qualify. No daemon runs. Disable the toggle in Cleanup to stop.
+
+Applications prioritizes Spotlight last-use records at least 90 days old, excluding running apps and selected utilities. Missing history is inconclusive. Performance reads current-user login and background records using sfltool. Its format may change and the list is partial. Suggestions use local rules. Review changes in Finder or System Settings.

@@ -3,7 +3,7 @@ Native SwiftUI storage review for Apple Silicon on macOS 26+. Open source under 
 
 ## Install
 
-[Download the Apple Silicon beta](https://github.com/eduardoruisjbv/iClean/releases/tag/v0.2.0-beta.3). Open the DMG and drag iClean to Applications. The app is ad hoc signed and has not been notarized by Apple. Gatekeeper may prevent launch. A SHA-256 checksum accompanies the disk image. Review all proposed changes and keep backups, especially for synced folders.
+[Download the Apple Silicon beta](https://github.com/eduardoruisjbv/iClean/releases/tag/v0.2.0-beta.4). Open the DMG and drag iClean to Applications. The app is ad hoc signed and has not been notarized by Apple. Gatekeeper may prevent launch. A SHA-256 checksum accompanies the disk image. Review all proposed changes and keep backups, especially for synced folders.
 
 ## Build and test
 

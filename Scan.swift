@@ -7,6 +7,7 @@ enum Area: String, CaseIterable, Identifiable {
   case duplicates = "Duplicates"
   case files = "Large & old files"
   case organize = "Organize"
+  case cloud = "Cloud Cleanup"
   case apps = "Applications"
   case performance = "Performance"
   case protection = "Protection"
@@ -18,6 +19,7 @@ enum Area: String, CaseIterable, Identifiable {
     case .duplicates: return "square.on.square"
     case .files: return "archivebox"
     case .organize: return "folder.badge.gearshape"
+    case .cloud: return "icloud"
     case .apps: return "square.grid.2x2"
     case .performance: return "gauge.with.dots.needle.67percent"
     case .protection: return "checkmark.shield"
@@ -196,6 +198,10 @@ enum Scan {
       for item in matches.sorted(by: { $0.url.path < $1.url.path }) {
         try Task.checkCancellation()
         do {
+          guard FileStamp(item.url) == item.stamp else {
+            report.skipped += 1
+            continue
+          }
           let digest = try hash(item)
           guard FileStamp(item.url) == item.stamp else {
             report.skipped += 1
@@ -373,5 +379,29 @@ struct SortMove: Identifiable, Sendable {
       throw CocoaError(.fileWriteUnknown)
     }
     try fm.moveItem(at: id, to: target)
+  }
+}
+
+enum CloudProvider: String, CaseIterable {
+  case apple = "iCloud Drive"
+  case google = "Google Drive · Beta"
+  func root(home: URL = .homeDirectory) -> URL {
+    home.appending(
+      path: self == .apple ? "Library/Mobile Documents/com~apple~CloudDocs" : "Library/CloudStorage"
+    )
+  }
+  func allows(_ selected: URL, home: URL = .homeDirectory) -> Bool {
+    let base = root(home: home).resolvingSymlinksInPath().standardizedFileURL.pathComponents
+    let path = selected.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+    guard path.starts(with: base) else { return false }
+    if self == .apple { return true }
+    guard path.count > base.count else { return false }
+    let account = path[base.count]
+    return account.hasPrefix("GoogleDrive-") && account.count > 12
+  }
+  static func contains(_ file: URL, under folder: URL) -> Bool {
+    let root = folder.standardizedFileURL.pathComponents
+    let path = file.resolvingSymlinksInPath().standardizedFileURL.pathComponents
+    return path.count > root.count && path.starts(with: root)
   }
 }

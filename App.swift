@@ -68,6 +68,7 @@ struct Dashboard: View {
         switch area {
         case .overview: overview.navigationTitle("Storage")
         case .organize: Organizer { reset() }
+        case .cloud: CloudReview()
         case .apps: applications
         case .performance: performance
         case .protection: protection

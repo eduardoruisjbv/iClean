@@ -1,0 +1,48 @@
+{
+  "fill": {
+    "solid": "display-p3:0.145,0.15,0.17,1.0"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "name": "Brush",
+          "image-name": "Brush.svg",
+          "glass": true
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.25
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.1
+      }
+    },
+    {
+      "layers": [
+        {
+          "name": "Grip",
+          "image-name": "Grip.svg",
+          "glass": true
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.25
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.1
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

@@ -17,3 +17,9 @@ Select All applies to the current category. Select Matches applies to filtered r
 Cleanup offers optional automatic maintenance, off by default. When enabled, the next launch and subsequent launches at least seven days apart move eligible files to Trash without another prompt. Only user Library/Caches (.tmp and .cache) and Library/Logs (.log) files at least 90 days old and 64 KiB qualify. No daemon runs. Disable the toggle in Cleanup to stop.
 
 Applications prioritizes Spotlight last-use records at least 90 days old, excluding running apps and selected utilities. Missing history is inconclusive. Performance reads current-user login and background records using sfltool. Its format may change and the list is partial. Suggestions use local rules. Review changes in Finder or System Settings.
+
+## Login and organization
+
+Install in Applications before registering the optional login agent from Cleanup. Enable weekly cleanup first. macOS may request approval in Login Items. Registration can trigger an immediate check. The agent uses the same weekly preference and exits without opening a window. There is no persistent monitor.
+
+Organize previews top-level moves in Downloads, Documents and iCloud Drive by extension. Review the selection and confirm to move files. Existing names are skipped. Synced changes may propagate to other devices. The separate recursive iCloud duplicate check is read-only and skips dataless files. No download is explicitly requested. Cloud-only items are outside the report. The local tests use temporary folders, not a live iCloud account.

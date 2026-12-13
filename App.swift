@@ -1,7 +1,8 @@
 import CoreServices
+import ServiceManagement
 import SwiftUI
 
-@main struct CleanApp: App {
+struct CleanApp: App {
   var body: some Scene {
     Window("iClean", id: "main") {
       Dashboard().frame(minWidth: 850, minHeight: 540)
@@ -39,6 +40,9 @@ struct Dashboard: View {
   @State private var review = false
   @AppStorage("weeklyCleanup") private var weekly = false
   @AppStorage("lastCleanup") private var lastCleanup = 0.0
+  private let agent = SMAppService.agent(
+    plistName: "io.github.eduardoruisjbv.iClean.maintenance.plist")
+  @State private var registered = false
   @State private var confirmAuto = false
   @State private var started = false
   @State private var logins: [String]?
@@ -60,6 +64,7 @@ struct Dashboard: View {
         if area != .overview { Text(area.rawValue).font(.title.bold()) }
         switch area {
         case .overview: overview.navigationTitle("Storage")
+        case .organize: Organizer { reset() }
         case .apps: applications
         case .performance: performance
         case .protection: protection
@@ -74,6 +79,7 @@ struct Dashboard: View {
     .task {
       guard !started else { return }
       started = true
+      registered = agent.status == .enabled || agent.status == .requiresApproval
       guard weekly, Date().timeIntervalSince1970 - lastCleanup >= 7 * 86400 else { return }
       moving = true
       note = "Checking old cache and log files…"
@@ -188,6 +194,23 @@ struct Dashboard: View {
   var results: some View {
     VStack(alignment: .leading) {
       if area == .cleanup {
+        Toggle(
+          "Check automatic cleanup at login, then quit",
+          isOn: Binding(
+            get: { registered },
+            set: { enabled in
+              do {
+                if enabled { try agent.register() } else { try agent.unregister() }
+                registered = agent.status == .enabled || agent.status == .requiresApproval
+                note =
+                  agent.status == .requiresApproval
+                  ? "Approve iClean in Login Items." : "Login preference updated."
+              } catch { note = error.localizedDescription }
+            })
+        ).disabled(!weekly && !registered)
+        if agent.status == .requiresApproval {
+          Button("Open Login Items") { SMAppService.openSystemSettingsLoginItems() }
+        }
         Toggle(
           "Automatic cleanup on launch · Once a week",
           isOn: Binding(

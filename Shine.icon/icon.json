@@ -33,6 +33,24 @@
         "enabled": true,
         "value": 0.18
       }
+    },
+    {
+      "layers": [
+        {
+          "name": "Handle",
+          "image-name": "Handle.svg",
+          "glass": true
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0.45
+      },
+      "specular": true,
+      "translucency": {
+        "enabled": true,
+        "value": 0.18
+      }
     }
   ],
   "supported-platforms": {

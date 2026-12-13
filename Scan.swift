@@ -6,6 +6,7 @@ enum Area: String, CaseIterable, Identifiable {
   case cleanup = "Cleanup"
   case duplicates = "Duplicates"
   case files = "Large & old files"
+  case organize = "Organize"
   case apps = "Applications"
   case performance = "Performance"
   case protection = "Protection"
@@ -16,6 +17,7 @@ enum Area: String, CaseIterable, Identifiable {
     case .cleanup: return "trash"
     case .duplicates: return "square.on.square"
     case .files: return "archivebox"
+    case .organize: return "folder.badge.gearshape"
     case .apps: return "square.grid.2x2"
     case .performance: return "gauge.with.dots.needle.67percent"
     case .protection: return "checkmark.shield"
@@ -97,6 +99,7 @@ enum Scan {
 
   static func run(
     _ root: URL, maintenance: [URL], additional: [URL] = [], maintenanceOnly: Bool = false,
+    cloud: Bool = false,
     progress: @Sendable (Int) -> Void = { _ in }
   )
     throws -> Report
@@ -129,7 +132,7 @@ enum Scan {
         guard
           let v = try? u.resourceValues(forKeys: [
             .isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .isUbiquitousItemKey,
-          ]), v.isSymbolicLink != true, v.isPackage != true, v.isUbiquitousItem != true
+          ]), v.isSymbolicLink != true, v.isPackage != true, cloud || v.isUbiquitousItem != true
         else {
           it.skipDescendants()
           report.skipped += 1
@@ -303,5 +306,48 @@ enum Advice {
       try FileManager.default.trashItem(at: $0, resultingItemURL: nil)
     }
     return (count, items.count - count + report.skipped)
+  }
+}
+
+struct SortMove: Identifiable, Sendable {
+  let id: URL
+  let target: URL
+  let stamp: FileStamp
+  static func plan(_ base: URL) throws -> [Self] {
+    let groups = [
+      "Images": "jpg jpeg png heic tif webp gif",
+      "Documents": "pdf doc docx pages txt rtf xls xlsx numbers ppt pptx keynote key",
+      "Media": "mov mp4 m4v mkv wav mp3 m4a", "Archives": "zip rar tar gz 7z",
+      "Installers": "dmg pkg",
+    ]
+    let fm = FileManager.default
+    let root = base.resolvingSymlinksInPath()
+    let files = try fm.contentsOfDirectory(
+      at: root, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+    return files.compactMap { u in
+      guard let stamp = FileStamp(u),
+        let group = groups.first(where: {
+          $0.value.split(separator: " ").contains(Substring(u.pathExtension.lowercased()))
+        })?.key
+      else { return nil }
+      let target = root.appending(path: group).appending(path: u.lastPathComponent)
+      guard !fm.fileExists(atPath: target.path),
+        target.deletingLastPathComponent().resolvingSymlinksInPath().path
+          == target.deletingLastPathComponent().path
+      else { return nil }
+      return Self(id: u, target: target, stamp: stamp)
+    }.sorted { $0.id.path < $1.id.path }
+  }
+  func apply() throws {
+    let fm = FileManager.default
+    let dir = target.deletingLastPathComponent()
+    guard FileStamp(id) == stamp, dir.resolvingSymlinksInPath().path == dir.path else {
+      throw CocoaError(.fileWriteUnknown)
+    }
+    try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+    guard dir.resolvingSymlinksInPath().path == dir.path, FileStamp(id) == stamp else {
+      throw CocoaError(.fileWriteUnknown)
+    }
+    try fm.moveItem(at: id, to: target)
   }
 }

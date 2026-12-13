@@ -1,0 +1,8 @@
+<plist version="1.0"><dict>
+<key>Label</key><string>io.github.eduardoruisjbv.iClean.maintenance</string>
+<key>BundleProgram</key><string>Contents/MacOS/iClean</string>
+<key>ProgramArguments</key><array><string>iClean</string><string>--maintenance</string></array>
+<key>RunAtLoad</key><true/>
+<key>ProcessType</key><string>Background</string>
+<key>LowPriorityIO</key><true/>
+</dict></plist>
